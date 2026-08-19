@@ -1,0 +1,63 @@
+# Publishing is done with `gh release create` rather than a third-party action:
+# the token scope stays visible in this file, and there is no external code in a
+# job that holds write access to the repository.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to (re)publish
+        required: true
+
+permissions:
+  contents: write # required to create the release and upload assets
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: `make dist` stamps the binary from `git describe`,
+          # and gh needs the tag object to verify it.
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # A tag that cannot pass its own tests must not become a download.
+      - run: make test
+
+      - name: build the release archives
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        # VERSION is passed explicitly rather than left to `git describe`, so the
+        # version inside the binary is the tag being released and not whatever
+        # the checkout happens to describe as.
+        run: make dist VERSION="$TAG"
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        # --verify-tag refuses to invent a tag if the ref is ever wrong, and
+        # --generate-notes keeps the notes derived from the merged commits.
+        run: |
+          gh release create "$TAG" \
+            dist/*.tar.gz dist/SHA256SUMS \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ inputs.tag || github.ref_name }}
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS

@@ -1,0 +1,190 @@
+# Windows is absent from every matrix below on purpose: internal/daemon has no
+# implementation for it yet (supervisor_unix.go is tagged `darwin || linux`), so
+# there is nothing to compile, let alone connect. It arrives with the Phase 2
+# desktop client. "All platforms" here means every platform Phase 1 claims to
+# support: macOS and Linux, on arm64 and amd64.
+name: CI
+
+on:
+  push:
+    branches: [master, "feat-*", "fix-*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keeps the module download out of every job's critical path.
+  GOTOOLCHAIN: auto
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf 'not gofmt-clean:\n%s\n' "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: test
+        run: make test
+
+      # The org rule is 80% and the suite sits well above it; this makes a
+      # regression visible in the job that caused it rather than at review time.
+      - name: coverage floor
+        run: |
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}' | tr -d '%')"
+          printf 'total coverage: %s%%\n' "$total"
+          awk -v t="$total" 'BEGIN { exit (t >= 80) ? 0 : 1 }' \
+            || { echo "coverage $total% is below the 80% floor"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.out
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # `make lint` pins golangci-lint via `go run`, so CI and a developer's
+      # machine cannot disagree about the version.
+      - run: make lint
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/check-no-secrets.sh
+
+  cross:
+    name: cross-compile and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs tags to stamp a version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Compiling every target is the only check that the //go:build tags in
+      # internal/paths and internal/daemon stay consistent.
+      - run: make cross
+      - run: make dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          retention-days: 14
+
+  smoke:
+    name: smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - run: make build
+
+      # On Linux this is a verified tarball download; on macOS upstream ships no
+      # tarball, so install-binaries.sh builds the pinned tag from source, which
+      # is slow enough to be worth caching. The key covers both the pinned
+      # version and the script, so a version bump invalidates it.
+      - uses: actions/cache@v4
+        id: tscache
+        with:
+          path: |
+            bin/tailscale
+            bin/tailscaled
+          key: tailscale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-binaries.sh', 'scripts/tailscale-checksums.txt') }}
+
+      - name: fetch the pinned tailscale binaries
+        if: steps.tscache.outputs.cache-hit != 'true'
+        run: make deps
+
+      - name: confirm the cached binaries are the pinned version
+        if: steps.tscache.outputs.cache-hit == 'true'
+        run: ./bin/tailscale version | head -n1
+
+      - run: make verify
+
+  connectivity:
+    name: connectivity (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: [smoke]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - run: make build
+
+      - uses: actions/cache@v4
+        id: tscache
+        with:
+          path: |
+            bin/tailscale
+            bin/tailscaled
+          key: tailscale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-binaries.sh', 'scripts/tailscale-checksums.txt') }}
+
+      - name: fetch the pinned tailscale binaries
+        if: steps.tscache.outputs.cache-hit != 'true'
+        run: make deps
+
+      # Root is required because tailscaled creates a tunnel interface. The live
+      # tier is skipped, not failed, when the secrets are absent — a pull request
+      # from a fork gets no secrets, and it should still exercise the local tier.
+      #
+      # Set TAILSCALE_USERSPACE=true here if a runner image ever stops allowing a
+      # tunnel device; the daemon then runs without one.
+      - name: daemon and socket connectivity
+        env:
+          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          STP2P_LOGIN_SERVER: ${{ vars.STP2P_LOGIN_SERVER }}
+          STP2P_PEER: ${{ vars.STP2P_PEER }}
+        run: sudo -E ./scripts/verify-connectivity.sh

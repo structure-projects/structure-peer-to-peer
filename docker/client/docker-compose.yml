@@ -1,0 +1,38 @@
+name: stp2p-client
+
+services:
+  tailscale-client:
+    image: ${TS_IMAGE:-tailscale/tailscale:v1.92.3}
+    container_name: ${TS_CONTAINER_NAME:-tailscale-client}
+    hostname: ${TS_HOSTNAME:-netclient-01}
+    # Host networking is what makes this a real mesh member rather than a proxy for
+    # one container; it is also why this file is Linux-only.
+    network_mode: host
+    # Not privileged: these three capabilities plus the tun device are what
+    # tailscaled actually needs, and `privileged: true` (which the reference
+    # compose used) would additionally hand over every other capability and the
+    # whole host device tree. SYS_MODULE is only for loading the tun module on a
+    # host where it is not already loaded; drop it if your host preloads tun.
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+      - NET_RAW
+    volumes:
+      # Node keys live here. Losing it means the node re-registers as a new one.
+      - ./data/tailscale:/var/lib/tailscale
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      # Fails fast with a readable message instead of silently starting an
+      # unauthenticated daemon.
+      TS_AUTHKEY: ${TS_AUTHKEY:?copy .env.example to .env and set TS_AUTHKEY}
+      TS_HOSTNAME: ${TS_HOSTNAME:-netclient-01}
+      TS_STATE_DIR: ${TS_STATE_DIR:-/var/lib/tailscale}
+      TS_USERSPACE: ${TS_USERSPACE:-false}
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "tailscale", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

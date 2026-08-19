@@ -1,0 +1,20 @@
+# SHA-256 checksums for the pinned upstream tailscale release tarballs.
+#
+# Committed on purpose: the .sha256 sidecars that pkgs.tailscale.com publishes
+# travel over the same connection as the tarball, so they catch a corrupt or
+# stale mirror but not a compromised origin. These values are the actual pin —
+# changing the version means changing this file in a reviewable commit.
+#
+# Obtain them for a new version with:
+#   for a in amd64 arm64; do
+#     printf '%s  tailscale_<version>_%s.tgz\n' \
+#       "$(curl -fsSL https://pkgs.tailscale.com/stable/tailscale_<version>_${a}.tgz.sha256)" "$a"
+#   done
+#
+# Upstream ships these tarballs for Linux only. On macOS install-binaries.sh
+# builds the same pinned version from the Go module instead, where the module
+# checksum database plays this file's role.
+#
+# <sha256>  <filename>
+5f51b7e3819286cb3f18e7999c51e37a967610011e88b6c25ff65c49ab0908dc  tailscale_1.92.3_amd64.tgz
+9992c465e2ed57d6d2dd0846dce69ac5cab1a75a29a664dcda1d5d47055b0d99  tailscale_1.92.3_arm64.tgz

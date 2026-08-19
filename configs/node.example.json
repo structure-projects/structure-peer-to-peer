@@ -1,0 +1,10 @@
+{
+  "loginServer": "https://api.network.structured.cn",
+  "authKey": "REPLACE_ME",
+  "hostname": "",
+  "acceptRoutes": true,
+  "acceptDns": false,
+  "advertiseRoutes": [],
+  "tags": [],
+  "expiry": null
+}

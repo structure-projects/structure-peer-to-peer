@@ -1,0 +1,16 @@
+{
+  "_generated_by": "structure-agent-rules install.sh --permissions",
+  "_trust_level": "standard",
+  "_warning": "本文件由安装器生成，手动修改会在下次安装时被覆盖",
+  "permissions": {
+    "allow": [
+      "Bash(git add *)", "Bash(git commit *)", "Bash(git status *)", "Bash(git log *)", "Bash(git diff *)", "Bash(git branch *)", "Bash(git checkout *)", "Bash(mvn test *)", "Bash(npm test *)", "Bash(npm run build *)", "Bash(pytest *)"
+    ],
+    "deny": [
+      "Bash(rm -rf / *)", "Bash(rm -rf ~ *)", "Bash(rm -rf /* *)", "Bash(git push --force * *)", "Bash(git push -f * *)", "Bash(sudo * *)", "Bash(kubectl apply *production* *)", "Bash(helm upgrade *production* *)", "Bash(terraform apply * *)", "Bash(terraform destroy * *)", "Bash(curl * | bash *)", "Bash(wget * | sh *)"
+    ],
+    "ask": [
+      "Bash(git push origin master *)", "Bash(kubectl apply *)", "Bash(helm upgrade *)", "Bash(gh release create *)", "Bash(git push origin develop *)", "Bash(git push origin feat- *)", "Bash(git push origin fix- *)", "Bash(git push origin hotfix- *)", "Bash(git push origin release- *)"
+    ]
+  }
+}

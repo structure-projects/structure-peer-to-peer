@@ -1,0 +1,56 @@
+# stp2p configuration example.
+#
+# Copy to ./configs/config.yaml (or /etc/stp2p/config.yaml) and edit.
+# NEVER commit a file containing a real auth key.
+#
+# Precedence, lowest to highest:
+#   defaults -> this file -> /etc/tailscale/env.conf -> ./.tailscale.env
+#            -> TAILSCALE_* environment -> CLI flags
+
+apiVersion: v1alpha1
+
+# client  = joins the mesh only
+# gateway = joins the mesh and advertises routes into it (requires advertiseRoutes)
+mode: client
+
+# manual  = auth key from --auth-key / TAILSCALE_AUTHKEY / provision.manual.authKey
+# file    = pre-seeded NodeConfig JSON (see node.example.json)
+# mock    = canned values, for tests
+# backend = pull from the management API; not implemented yet, validates fine
+provisioner: manual
+
+tailscale:
+  # Pinned version fetched by scripts/install-binaries.sh (make deps).
+  version: "1.92.3"
+  # Self-hosted Headscale control plane. https is required unless it is loopback.
+  loginServer: "https://api.network.structured.cn"
+  port: 41641
+  # Empty falls back to the OS hostname.
+  hostname: ""
+  acceptRoutes: true
+  acceptDns: false
+  # Must be empty for mode: client, non-empty for mode: gateway.
+  advertiseRoutes: []
+  # Userspace networking; only relevant inside containers without /dev/net/tun.
+  userspace: false
+
+paths:
+  # On macOS these are rewritten to /private/var/... after being read, because
+  # that is the path tailscaled itself reports.
+  stateDir: /var/lib/tailscale
+  runDir: /var/run/tailscale
+  logFile: /var/log/tailscale.log
+
+provision:
+  manual:
+    # Headscale pre-auth key. Leave empty here and pass --auth-key or
+    # TAILSCALE_AUTHKEY instead.
+    authKey: ""
+  file:
+    # Path to a NodeConfig JSON document; required when provisioner is "file".
+    path: ""
+  backend:
+    # Management API + portal client, for the not-yet-implemented backend
+    # provisioner. See internal/provision/backend_contract.md.
+    baseUrl: ""
+    clientId: ""

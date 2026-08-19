@@ -1,0 +1,35 @@
+name: stp2p-gateway
+
+services:
+  tailscale-gateway:
+    image: ${TS_IMAGE:-tailscale/tailscale:v1.92.3}
+    container_name: ${TS_CONTAINER_NAME:-tailscale-gateway}
+    hostname: ${TS_HOSTNAME:-netgateway}
+    # Host networking is mandatory here: a subnet router has to see and forward the
+    # host's traffic, not a bridge network's.
+    network_mode: host
+    # See docker/client/docker-compose.yml: capabilities instead of
+    # `privileged: true`. A gateway forwards other machines' traffic, so it is the
+    # last container that should hold every capability on the host.
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+      - NET_RAW
+    volumes:
+      # Node keys live here. Losing it means the node re-registers as a new one.
+      - ./data/tailscale:/var/lib/tailscale
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?copy .env.example to .env and set TS_AUTHKEY}
+      TS_HOSTNAME: ${TS_HOSTNAME:-netgateway}
+      TS_STATE_DIR: ${TS_STATE_DIR:-/var/lib/tailscale}
+      TS_USERSPACE: ${TS_USERSPACE:-false}
+      # The only difference from docker/client: --advertise-routes.
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:?set TS_EXTRA_ARGS with --advertise-routes for a gateway}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "tailscale", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
